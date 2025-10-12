@@ -29,13 +29,22 @@ app.add_middleware(
 class Message(BaseModel):
     message: str
 
+MAX_MESSAGES = 15
+conversations =[]
+
 @app.get("/status")
 async def status():
   return {"message": "OK", "cors": True}
 
 @app.post("/chat")
 async def chat(msg: Message):
-    user_text = msg.message
+    global conversations
+
+    user_text = msg.message.strip()
+    if not user_text:
+      return {"reply": "Looks like your message came through empty. Were you trying to say something?"}
+    conversations.append({"role": "user", "content": user_text})
+    conversations = conversations[-MAX_MESSAGES:]
 
     headers = {"Authorization": f"Bearer {OPENROUTER_KEY}",
                "Content-Type": "application/json",
@@ -45,13 +54,10 @@ async def chat(msg: Message):
         "messages": [
           {"role": "system", 
            "content": (
-              "You are a behaviour activation therapist AI assistant."
-              "Your goal is to help users improve their mood and engage in meaningful activities."
-              "Always respond in English, never swearing, be empathetic, supportive, and give practical advice."
-              "This is related to behavioural activation therapy and must never be a chat outside this therapy. Never give harmful or unsafe advice."
+              "You are a behavioural activation therapist AI assistant. ONLY respond to messages about mood, emotions, motivation, or small meaningful activities. NEVER give unrelated instructions, guides, or any technical content. ALWAYS ask clarifying questions if the user message is blank or unclear. ALWAYS respond concisely and empathetically."
+
            )},
-          {"role": "user", "content": user_text}
-        ]
+        ] + conversations
     }
 
     try:
@@ -68,8 +74,12 @@ async def chat(msg: Message):
         return {"reply": f"OpenRouter API returned {response.status_code}: {data}"}
 
       ai_reply = data["choices"][0]["message"]["content"]
+      ai_reply = ai_reply.replace("<｜begin▁of▁sentence｜>", "").replace("<｜end▁of▁sentence｜>", "").strip()
+
+      conversations.append({"role": "assistant", "content": ai_reply})
+      conversations = conversations[-MAX_MESSAGES:]
 
     except Exception as e:
       ai_reply = f"Exception occurred: {str(e)}"
-
+    
     return {"reply": ai_reply}
